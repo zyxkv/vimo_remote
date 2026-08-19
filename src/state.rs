@@ -57,11 +57,16 @@ impl Shared {
     }
 }
 
-pub fn spawn_hid(tx: Sender<Event>) {
+pub fn spawn_hid(tx: Sender<Event>, mic_tx: Option<Sender<bool>>) {
     let (hid_tx, hid_rx) = mpsc::channel();
     hid::spawn(hid_tx);
     std::thread::spawn(move || {
         while let Ok(ev) = hid_rx.recv() {
+            if ev.button == Some(Button::Mic) {
+                if let Some(ref mic_tx) = mic_tx {
+                    let _ = mic_tx.send(ev.pressed);
+                }
+            }
             let _ = tx.send(Event::Hid(ev));
         }
     });

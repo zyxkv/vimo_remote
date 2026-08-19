@@ -4,19 +4,19 @@
 
 USB-C **只能充电**。按键走蓝牙 HID（VID `0x2717` PID `0x32B8`），语音走 ATVV GATT。
 
-## 运行（图形在浏览器里）
+## 运行
 
 ```bash
 cargo run --release
 ```
 
-会在后台听遥控器，并打开 `http://127.0.0.1:17890`：
+程序会打开一个 Tauri 悬浮窗口，并在后台监听遥控器：
 
-1. **搜索/配对向导**（按系统写好了步骤）
-2. **按键映射**（Cursor 快捷键）
-3. **三维遥控**：方向键 = XoY，音量± = Z
+1. **连接状态**
+2. **Cursor 快捷键**
+3. **三维遥控**：方向键 = X/Y，音量± = Z
 
-关掉终端窗口前请用 `nohup` 或系统服务启动，浏览器只是控制台。
+Linux 按键注入使用 X11，需要从已登录的图形会话启动；不要把 GUI 当作 root system service 运行。
 
 ```bash
 # macOS / Linux 后台
@@ -35,7 +35,7 @@ Windows 发布版不弹控制台（`windows_subsystem = "windows"`）。
 | Windows 11 | 设置 → 蓝牙和其他设备 → 添加设备 |
 | Linux | `bluetoothctl scan on` / `pair`，用户加入 `input` 组 |
 
-页面点「扫描附近的遥控器」可确认广播。HID 变绿后按键生效。
+HID 状态变绿后按键生效。Linux 配对和信任设备需要在系统蓝牙设置或 `bluetoothctl` 中完成。
 
 ## 三维遥控（机器人 / 无人机 / 机械臂 / 3D 打印机）
 
@@ -72,15 +72,30 @@ while True:
 
 ## Cursor 映射
 
-默认：OK=Enter，主页=Meta+L，菜单=Meta+I，返回=Esc。可在网页里改 `control+c` 这种组合。
+默认：OK=Enter，主页=Meta+L，菜单=Meta+I，返回=Esc。Linux 上建议先把 Meta 组合改成安全的 Ctrl 组合。
 
-语音键走 ATVV。ASR 命令可填（`{wav}` 会换成录音文件），例如：
+## Linux 离线语音
 
-```text
-whisper-cli -f {wav} --language zh -nt
+语音键通过 BlueZ GATT 接收 ATVV IMA-ADPCM 音频，不会出现在 PulseAudio/ALSA 的麦克风列表。程序把音频统一成 16 kHz 单声道 WAV，再调用配置中的 ASR 命令；`{wav}` 会替换为私有临时文件路径。
+
+推荐使用 CUDA 版 `whisper.cpp`：
+
+```bash
+git clone --branch v1.9.2 --depth 1 https://github.com/ggml-org/whisper.cpp ~/app/whisper.cpp
+cmake -S ~/app/whisper.cpp -B ~/app/whisper.cpp/build \
+  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=87 -DCMAKE_BUILD_TYPE=Release
+cmake --build ~/app/whisper.cpp/build --config Release -j8
+bash ~/app/whisper.cpp/models/download-ggml-model.sh small
+install -Dm755 scripts/xiaomi-vibe-asr ~/.local/bin/xiaomi-vibe-asr
 ```
 
-留空则只记录采样，不自动出字。macOS 上仍可用仓库里原来的 Python/Swift 听写桥。
+然后在 Linux 配置中设置：
+
+```text
+/home/USER/.local/bin/xiaomi-vibe-asr {wav}
+```
+
+识别在独立线程中运行，临时 WAV 权限为 `0600`，完成或报错后会删除。留空时不会调用 ASR。
 
 ## 配置
 
@@ -88,8 +103,8 @@ whisper-cli -f {wav} --language zh -nt
 
 ## 依赖
 
-- Rust 1.80+
+- Rust 1.88+
 - 系统蓝牙 + HID 权限（macOS：输入监控）
-- Linux：`libudev`、BlueZ
+- Linux：BlueZ、`libudev`、WebKitGTK 4.1、GTK 3、`libxdo`
 
 `xiaomi_vibe/` 下的 Python 原型仍可参考，主程序是本 Rust crate。

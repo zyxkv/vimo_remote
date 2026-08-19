@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+wav="${1:-${XIAOMI_VIBE_WAV:-}}"
+if [[ -z "$wav" || ! -r "$wav" ]]; then
+  echo "usage: xiaomi-vibe-asr /path/to/recording.wav" >&2
+  exit 2
+fi
+
+whisper_root="${XIAOMI_VIBE_WHISPER_ROOT:-$HOME/app/whisper.cpp}"
+whisper_cli="${XIAOMI_VIBE_WHISPER_CLI:-$whisper_root/build/bin/whisper-cli}"
+model="${XIAOMI_VIBE_WHISPER_MODEL:-$whisper_root/models/ggml-small.bin}"
+
+if [[ ! -x "$whisper_cli" ]]; then
+  echo "whisper-cli is not executable: $whisper_cli" >&2
+  exit 3
+fi
+if [[ ! -r "$model" ]]; then
+  echo "Whisper model is not readable: $model" >&2
+  exit 4
+fi
+
+exec "$whisper_cli" \
+  --model "$model" \
+  --file "$wav" \
+  --language "${XIAOMI_VIBE_ASR_LANGUAGE:-auto}" \
+  --threads "${XIAOMI_VIBE_ASR_THREADS:-6}" \
+  --no-timestamps \
+  --no-prints
