@@ -79,16 +79,56 @@ while True:
 
 语音键通过 BlueZ GATT 接收 ATVV IMA-ADPCM 音频，不会出现在 PulseAudio/ALSA 的麦克风列表。程序把音频统一成 16 kHz 单声道 WAV，再调用配置中的 ASR 命令；`{wav}` 会替换为私有临时文件路径。
 
-推荐使用 CUDA 版 `whisper.cpp`：
+中文默认推荐阿里开源的 [SenseVoice-Small](https://huggingface.co/FunAudioLLM/SenseVoiceSmall)，通过
+[sherpa-onnx](https://k2-fsa.github.io/sherpa/onnx/sense-voice/pretrained.html) 离线运行。包装器固定普通话
+`zh`、开启 ITN（标点和数字格式化），使用 INT8 模型、CPU provider 和 4 个线程；在 Jetson Orin 上这样可避免
+INT8 算子在 CUDA provider 上回退。Paraformer-small INT8 是可切换的中文备选。
+
+下面以 `zyxai` 用户和 sherpa-onnx v1.13.6 的 aarch64 CPU 运行包为例：
 
 ```bash
-git clone --branch v1.9.2 --depth 1 https://github.com/ggml-org/whisper.cpp ~/app/whisper.cpp
-cmake -S ~/app/whisper.cpp -B ~/app/whisper.cpp/build \
-  -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=87 -DCMAKE_BUILD_TYPE=Release
-cmake --build ~/app/whisper.cpp/build --config Release -j8
-bash ~/app/whisper.cpp/models/download-ggml-model.sh small
-install -Dm755 scripts/xiaomi-vibe-asr ~/.local/bin/xiaomi-vibe-asr
+mkdir -p /home/zyxai/app/sherpa-onnx
+cd /home/zyxai/app/sherpa-onnx
+
+curl -fLO https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.6/sherpa-onnx-v1.13.6-linux-aarch64-shared-cpu.tar.bz2
+curl -fLO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2
+curl -fLO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2
+
+sha256sum -c <<'CHECKSUMS'
+3a11e89b5a12cd1f8809e385087df7194e8463ab240cf530e5d7cc6d7b27fae7  sherpa-onnx-v1.13.6-linux-aarch64-shared-cpu.tar.bz2
+7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e  sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2
+CHECKSUMS
+
+tar -xjf sherpa-onnx-v1.13.6-linux-aarch64-shared-cpu.tar.bz2
+tar -xjf sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2
+tar -xjf sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2
+ln -sfn sherpa-onnx-v1.13.6-linux-aarch64-shared-cpu current
+
+# 再按 Hugging Face 仓库记录校验实际模型；Paraformer 压缩包是较早的 release asset。
+printf '%s  %s\n' \
+  c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51 \
+  sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/model.int8.onnx | sha256sum -c -
+printf '%s  %s\n' \
+  3ef6c19369b912f7caf3cef8e545c5ccd1a33d9d7ec792a46668dc41c4b229ec \
+  sherpa-onnx-paraformer-zh-small-2024-03-09/model.int8.onnx | sha256sum -c -
+
+install -Dm755 /home/zyxai/app/vimo_remote/scripts/xiaomi-vibe-asr ~/.local/bin/xiaomi-vibe-asr
 ```
+
+默认路径是 `/home/zyxai/app/sherpa-onnx`；其他用户可设置 `XIAOMI_VIBE_SHERPA_ROOT`。单独测试时，成功的
+stdout 应当只有一行识别文本：
+
+```bash
+~/.local/bin/xiaomi-vibe-asr /path/to/16k-mono-s16.wav
+XIAOMI_VIBE_ASR_BACKEND=paraformer ~/.local/bin/xiaomi-vibe-asr /path/to/16k-mono-s16.wav
+```
+
+原有 Whisper 路径仍作为回退保留。需要 A/B 测试时设置
+`XIAOMI_VIBE_ASR_BACKEND=whisper`；它继续读取 `~/app/whisper.cpp/build/bin/whisper-cli` 和
+`~/app/whisper.cpp/models/ggml-small.bin`，也可分别用 `XIAOMI_VIBE_WHISPER_CLI`、
+`XIAOMI_VIBE_WHISPER_MODEL` 覆盖。
+
+SenseVoice 权重沿用上游的 [FunASR Model Open Source License 1.1](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)；分发模型文件时需保留来源和许可信息。
 
 然后在 Linux 配置中设置：
 
