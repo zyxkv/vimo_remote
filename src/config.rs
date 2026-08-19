@@ -81,6 +81,9 @@ impl Default for AppConfig {
         cursor_map.insert("down".into(), hold(&["down"]));
         cursor_map.insert("left".into(), tap(&["meta", "["]));
         cursor_map.insert("right".into(), tap(&["meta", "]"]));
+        cursor_map.insert("volume_up".into(), hold(&["volume_up"]));
+        cursor_map.insert("volume_down".into(), hold(&["volume_down"]));
+        cursor_map.insert("volume_mute".into(), tap(&["volume_mute"]));
         Self {
             profile: Profile::Cursor,
             cursor_map,
@@ -136,5 +139,23 @@ fn button_key(button: Button) -> &'static str {
         Button::VolumeMute => "volume_mute",
         Button::VolumeUp => "volume_up",
         Button::VolumeDown => "volume_down",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_cursor_config_maps_every_non_voice_button() {
+        let cfg = AppConfig::default();
+        for &button in Button::all() {
+            if button != Button::Mic {
+                assert!(
+                    cfg.action_for(button).is_some(),
+                    "missing mapping for {button:?}"
+                );
+            }
+        }
     }
 }

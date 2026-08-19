@@ -1,15 +1,19 @@
+#[cfg(not(target_os = "macos"))]
+mod asr;
+#[cfg(not(target_os = "macos"))]
+mod atvv;
+#[cfg(not(target_os = "macos"))]
+mod ble;
 mod config;
 mod device;
+#[cfg(target_os = "linux")]
+mod evgrab;
 mod hid;
 #[cfg(target_os = "macos")]
 mod hid_macos;
 mod inject;
 mod state;
 mod teleop;
-#[cfg(not(target_os = "macos"))]
-mod atvv;
-#[cfg(not(target_os = "macos"))]
-mod ble;
 #[cfg(target_os = "macos")]
 mod voice;
 
@@ -30,25 +34,77 @@ pub struct AppCtx {
 fn start_backend() -> (AppCtx, mpsc::Receiver<Event>) {
     let shared = Arc::new(Mutex::new(Shared::new()));
     let (tx, rx) = mpsc::channel::<Event>();
-    state::spawn_hid(tx.clone());
+
+    #[cfg(target_os = "linux")]
+    crate::evgrab::spawn();
+
+    #[cfg(target_os = "macos")]
+    state::spawn_hid(tx.clone(), None);
+
+    #[cfg(not(target_os = "macos"))]
+    let (mic_tx, mic_rx) = mpsc::channel::<bool>();
+    #[cfg(not(target_os = "macos"))]
+    state::spawn_hid(tx.clone(), Some(mic_tx));
 
     #[cfg(target_os = "macos")]
     crate::voice::spawn(tx);
 
     #[cfg(not(target_os = "macos"))]
     {
-        let tx2 = tx;
+        let voice_tx = tx;
         std::thread::spawn(move || {
+            // Keep at most one utterance queued while Whisper is busy.
+            let (pcm_tx, pcm_rx) = std::sync::mpsc::sync_channel::<(Vec<i16>, u32)>(1);
+            let asr_tx = voice_tx.clone();
+            std::thread::Builder::new()
+                .name("rc003-asr".into())
+                .spawn(move || {
+                    while let Ok((samples, rate)) = pcm_rx.recv() {
+                        let _ = asr_tx.send(Event::Voice {
+                            kind: "status".into(),
+                            msg: "transcribing".into(),
+                        });
+                        let cfg = crate::config::AppConfig::load();
+                        if cfg.asr_command.trim().is_empty() {
+                            let _ = asr_tx.send(Event::Voice {
+                                kind: "status".into(),
+                                msg: "asr-unconfigured".into(),
+                            });
+                            continue;
+                        }
+                        match crate::asr::transcribe(&samples, rate, &cfg.asr_command) {
+                            Ok(text) => {
+                                tracing::info!(chars = text.chars().count(), "ASR completed");
+                                let _ = asr_tx.send(Event::Voice {
+                                    kind: "text".into(),
+                                    msg: text,
+                                });
+                            }
+                            Err(err) => {
+                                tracing::warn!("ASR: {err:#}");
+                                let status = if err.to_string().contains("too short") {
+                                    "too-short"
+                                } else if err.to_string().contains("no text")
+                                    || err.to_string().contains("silent")
+                                {
+                                    "empty"
+                                } else {
+                                    "speech-error"
+                                };
+                                let _ = asr_tx.send(Event::Voice {
+                                    kind: "status".into(),
+                                    msg: status.into(),
+                                });
+                            }
+                        }
+                    }
+                })
+                .expect("ASR worker");
+
             let rt = tokio::runtime::Runtime::new().expect("tokio");
             rt.block_on(async move {
-                let (pcm_tx, pcm_rx) = std::sync::mpsc::channel();
                 let log = Arc::new(Mutex::new(Vec::new()));
-                tokio::spawn(crate::ble::run_atvv(log, pcm_tx));
-                loop {
-                    if let Ok((_samples, _rate)) = pcm_rx.try_recv() {}
-                    tokio::time::sleep(Duration::from_millis(80)).await;
-                    let _ = &tx2;
-                }
+                crate::ble::run_atvv(log, pcm_tx, voice_tx, mic_rx).await;
             });
         });
     }
@@ -100,9 +156,7 @@ fn open_system(which: String) {
     #[cfg(target_os = "macos")]
     {
         let url = match which.as_str() {
-            "ax" => {
-                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-            }
+            "ax" => "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
             "input" => {
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
             }
@@ -145,7 +199,11 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(ctx)
-        .invoke_handler(tauri::generate_handler![get_state, set_profile, open_system])
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            set_profile,
+            open_system
+        ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
             crate::hid_macos::start_on_main();

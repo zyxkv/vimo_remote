@@ -143,6 +143,7 @@ impl Button {
             Self::Tv,
             Self::VolumeUp,
             Self::VolumeDown,
+            Self::VolumeMute,
             Self::Power,
         ]
     }
@@ -151,7 +152,9 @@ impl Button {
 #[allow(dead_code)]
 pub fn name_looks_like_rc003(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
-    BLE_NAMES.iter().any(|s| n.contains(&s.to_ascii_lowercase()))
+    BLE_NAMES
+        .iter()
+        .any(|s| n.contains(&s.to_ascii_lowercase()))
         || n.contains("小米")
         || n.contains("语音遥控")
         || n.contains("rc003")

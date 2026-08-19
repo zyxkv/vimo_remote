@@ -6,42 +6,122 @@ pub const TX: &str = "AB5E0002-5A21-4F05-BC7D-AF01F617B664";
 pub const AUDIO: &str = "AB5E0003-5A21-4F05-BC7D-AF01F617B664";
 pub const CONTROL: &str = "AB5E0004-5A21-4F05-BC7D-AF01F617B664";
 pub const GET_CAPS: &[u8] = &[0x0A, 0x01, 0x00, 0x00, 0x03, 0x03];
+pub const CODEC_8K: u8 = 0x01;
+pub const CODEC_16K: u8 = 0x02;
 
 #[derive(Clone, Debug)]
 pub struct Caps {
     pub version: u16,
+    pub codec_mask: u16,
+    pub interaction: u8,
     pub codec: u8,
     pub frame_size: usize,
     pub sample_rate: u32,
+    pub legacy: bool,
 }
 
 impl Caps {
     pub fn parse(data: &[u8]) -> Option<Self> {
-        if data.len() < 7 || data[0] != 0x0B {
+        if data.len() < 9 || data[0] != 0x0B {
             return None;
         }
         let version = u16::from_be_bytes([data[1], data[2]]);
-        let codecs = data[3];
-        let codec = if codecs & 0x02 != 0 { 0x02 } else { 0x01 };
+        let legacy = version >> 8 != 1;
+        let codec_mask = if legacy {
+            u16::from_be_bytes([data[3], data[4]])
+        } else {
+            data[3] as u16
+        };
+        let interaction = if legacy { 0 } else { data[4] };
+        let codec = if codec_mask & CODEC_16K as u16 != 0 {
+            CODEC_16K
+        } else if codec_mask & CODEC_8K as u16 != 0 {
+            CODEC_8K
+        } else {
+            // Some RC003 firmware reports mask=0. AUDIO_START remains authoritative.
+            CODEC_16K
+        };
         let mut frame = u16::from_be_bytes([data[5], data[6]]) as usize;
         if frame == 0 {
-            frame = 120;
+            frame = 20;
+        }
+        if !(20..=1024).contains(&frame) {
+            return None;
         }
         Some(Self {
             version,
+            codec_mask,
+            interaction,
             codec,
             frame_size: frame,
-            sample_rate: if codec == 0x02 { 16_000 } else { 8_000 },
+            sample_rate: if codec == CODEC_16K { 16_000 } else { 8_000 },
+            legacy,
         })
     }
 
     pub fn mic_open(&self) -> Vec<u8> {
-        if self.version >= 0x0100 {
-            vec![0x0C, 0x00]
+        if !self.legacy {
+            // Capture mode: buffer a complete utterance for speech recognition.
+            vec![0x0C, 0x01]
         } else {
             vec![0x0C, 0x00, self.codec]
         }
     }
+
+    pub fn set_codec(&mut self, codec: u8) -> bool {
+        if codec != CODEC_8K && codec != CODEC_16K {
+            return false;
+        }
+        self.codec = codec;
+        self.sample_rate = if codec == CODEC_16K { 16_000 } else { 8_000 };
+        true
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AudioStart {
+    pub reason: u8,
+    pub codec: u8,
+    pub stream_id: u8,
+}
+
+pub fn parse_audio_start(data: &[u8]) -> Option<AudioStart> {
+    (data.len() >= 4 && data[0] == 0x04).then(|| AudioStart {
+        reason: data[1],
+        codec: data[2],
+        stream_id: data[3],
+    })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AudioSync {
+    pub codec: u8,
+    pub sequence: u16,
+    pub predictor: i32,
+    pub step_index: i32,
+}
+
+pub fn parse_audio_sync(data: &[u8]) -> Option<AudioSync> {
+    (data.len() >= 7 && data[0] == 0x0A).then(|| AudioSync {
+        codec: data[1],
+        sequence: u16::from_be_bytes([data[2], data[3]]),
+        predictor: i16::from_be_bytes([data[4], data[5]]) as i32,
+        step_index: data[6] as i32,
+    })
+}
+
+pub fn mic_close(stream_id: u8) -> [u8; 2] {
+    [0x0D, stream_id]
+}
+
+pub fn upsample_8k_to_16k(samples: &[i16]) -> Vec<i16> {
+    let mut out = Vec::with_capacity(samples.len() * 2);
+    for &sample in samples {
+        // Zero-order hold avoids introducing a discontinuity at every BLE frame boundary.
+        out.push(sample);
+        out.push(sample);
+    }
+    out
 }
 
 pub struct Adpcm {
@@ -134,8 +214,71 @@ mod tests {
 
     #[test]
     fn caps_16k() {
-        let c = Caps::parse(&[0x0B, 0x01, 0x00, 0x02, 0x00, 0x00, 0x78]).unwrap();
+        let c = Caps::parse(&[0x0B, 0x01, 0x00, 0x03, 0x03, 0x00, 0x80, 0x00, 0x00]).unwrap();
         assert_eq!(c.sample_rate, 16_000);
+        assert_eq!(c.frame_size, 128);
+        assert_eq!(c.interaction, 3);
+        assert_eq!(c.mic_open(), vec![0x0C, 0x01]);
+    }
+
+    #[test]
+    fn accepts_rc003_zero_codec_mask() {
+        let c = Caps::parse(&[0x0B, 0x01, 0x00, 0x00, 0x03, 0x00, 0x78, 0x00, 0x00]).unwrap();
+        assert_eq!(c.codec_mask, 0);
+        assert_eq!(c.interaction, 3);
         assert_eq!(c.frame_size, 120);
+    }
+
+    #[test]
+    fn parses_legacy_caps() {
+        let c = Caps::parse(&[0x0B, 0x00, 0x04, 0x00, 0x03, 0x00, 0x86, 0x00, 0x14]).unwrap();
+        assert!(c.legacy);
+        assert_eq!(c.codec_mask, 3);
+        assert_eq!(c.interaction, 0);
+        assert_eq!(c.frame_size, 134);
+        assert_eq!(c.mic_open(), vec![0x0C, 0x00, 0x02]);
+    }
+
+    #[test]
+    fn parses_start_and_sync() {
+        assert_eq!(
+            parse_audio_start(&[0x04, 0x00, 0x02, 0x07]),
+            Some(AudioStart {
+                reason: 0,
+                codec: CODEC_16K,
+                stream_id: 7,
+            })
+        );
+        assert_eq!(
+            parse_audio_sync(&[0x0A, 0x02, 0x00, 0x14, 0x03, 0xE8, 0x0A]),
+            Some(AudioSync {
+                codec: CODEC_16K,
+                sequence: 20,
+                predictor: 1000,
+                step_index: 10,
+            })
+        );
+    }
+
+    #[test]
+    fn adpcm_known_vectors() {
+        let mut decoder = Adpcm::default();
+        assert_eq!(
+            decoder.decode(&[0x00, 0x11, 0x77, 0xFF, 0x80, 0x08]),
+            vec![0, 0, 1, 2, 13, 43, -20, -156, -175, -158, -142, -156]
+        );
+        decoder.reset(1000, 10);
+        assert_eq!(
+            decoder.decode(&[0x12, 0x34, 0xAB, 0xCD]),
+            vec![1006, 1016, 1030, 1045, 1035, 1021, 1006, 983]
+        );
+    }
+
+    #[test]
+    fn upsamples_to_16k() {
+        assert_eq!(
+            upsample_8k_to_16k(&[0, 100, 200]),
+            vec![0, 0, 100, 100, 200, 200]
+        );
     }
 }
