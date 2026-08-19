@@ -84,8 +84,14 @@ pub fn dispatch(
                 s.last_asr = msg.clone();
                 s.voice = "ready".into();
                 drop(s);
-                if let Some(inj) = injector {
-                    let _ = inj.paste_text(&msg);
+                if native_input_suppressed() {
+                    if let Some(inj) = injector {
+                        let _ = inj.paste_text(&msg);
+                    }
+                } else {
+                    tracing::warn!(
+                        "ASR text was not pasted because RC003 native input is not suppressed"
+                    );
                 }
             } else {
                 s.voice = msg;
@@ -178,7 +184,11 @@ pub fn dispatch(
             let line = if pressed {
                 None
             } else {
-                let kind = if held_for >= LONG_PRESS { "长按" } else { "短按" };
+                let kind = if held_for >= LONG_PRESS {
+                    "长按"
+                } else {
+                    "短按"
+                };
                 let ms = held_for.as_millis();
                 let mut text = format!("{kind} {} → {action}（{ms}ms）", button.label());
                 if profile == Profile::Cursor && button != Button::Mic && !has_injector {
@@ -202,6 +212,17 @@ pub fn dispatch(
                 line,
             })
         }
+    }
+}
+
+fn native_input_suppressed() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        crate::evgrab::ready()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
     }
 }
 

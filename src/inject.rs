@@ -41,7 +41,8 @@ const FLAG_COMMAND: u64 = 0x0010_0000;
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
     fn CGEventSourceCreate(state: u32) -> CGEventSourceRef;
-    fn CGEventCreateKeyboardEvent(source: CGEventSourceRef, key: u16, key_down: bool) -> CGEventRef;
+    fn CGEventCreateKeyboardEvent(source: CGEventSourceRef, key: u16, key_down: bool)
+        -> CGEventRef;
     fn CGEventSetFlags(event: CGEventRef, flags: u64);
     fn CGEventSetIntegerValueField(event: CGEventRef, field: u32, value: i64);
     fn CGEventPost(tap: u32, event: CGEventRef);
@@ -322,7 +323,28 @@ fn map_key(name: &str) -> Option<enigo::Key> {
         "shift" => Key::Shift,
         "alt" | "option" => Key::Alt,
         "backspace" => Key::Backspace,
+        "volume_up" | "volumeup" => Key::VolumeUp,
+        "volume_down" | "volumedown" => Key::VolumeDown,
+        "volume_mute" | "volumemute" | "mute" => Key::VolumeMute,
         other if other.chars().count() == 1 => Key::Unicode(other.chars().next()?),
         _ => return None,
     })
+}
+
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_linux_multimedia_keys() {
+        assert!(matches!(map_key("volume_up"), Some(enigo::Key::VolumeUp)));
+        assert!(matches!(
+            map_key("volume_down"),
+            Some(enigo::Key::VolumeDown)
+        ));
+        assert!(matches!(
+            map_key("volume_mute"),
+            Some(enigo::Key::VolumeMute)
+        ));
+    }
 }

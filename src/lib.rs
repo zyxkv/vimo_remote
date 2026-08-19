@@ -6,6 +6,8 @@ mod atvv;
 mod ble;
 mod config;
 mod device;
+#[cfg(target_os = "linux")]
+mod evgrab;
 mod hid;
 #[cfg(target_os = "macos")]
 mod hid_macos;
@@ -32,6 +34,9 @@ pub struct AppCtx {
 fn start_backend() -> (AppCtx, mpsc::Receiver<Event>) {
     let shared = Arc::new(Mutex::new(Shared::new()));
     let (tx, rx) = mpsc::channel::<Event>();
+
+    #[cfg(target_os = "linux")]
+    crate::evgrab::spawn();
 
     #[cfg(target_os = "macos")]
     state::spawn_hid(tx.clone(), None);

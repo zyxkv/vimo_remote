@@ -36,6 +36,7 @@ Windows 发布版不弹控制台（`windows_subsystem = "windows"`）。
 | Linux | `bluetoothctl scan on` / `pair`，用户加入 `input` 组 |
 
 HID 状态变绿后按键生效。Linux 配对和信任设备需要在系统蓝牙设置或 `bluetoothctl` 中完成。
+运行用户还需要读取 RC003 的 `/dev/input/event*`；程序会先在打开的文件描述符上复核 Bluetooth/VID/PID，再用 `EVIOCGRAB` 独占该设备，防止原始 Assistant/Search 键与配置映射同时进入桌面应用。独占只作用于 Bluetooth VID `2717` / PID `32B8`，进程退出、设备编号变化或遥控器断开时自动释放。Linux 上需要保留的按键都应写入 `cursor_map`；方向键和音量键已有默认映射。
 
 ## 三维遥控（机器人 / 无人机 / 机械臂 / 3D 打印机）
 
