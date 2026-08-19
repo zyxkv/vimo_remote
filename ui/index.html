@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>遥控输入</title>
+  <style>
+    :root {
+      --bg: #1c1c1e;
+      --line: #3a3a3c;
+      --text: #f5f5f7;
+      --muted: #8e8e93;
+      --ok: #30d158;
+      --btn: #2c2c2e;
+      --accent: #0a84ff;
+    }
+    html, body {
+      margin: 0;
+      overflow: hidden;
+      background: transparent;
+      font: 13px/1.45 -apple-system, "PingFang SC", sans-serif;
+      color: var(--text);
+      user-select: none;
+    }
+    #orb {
+      width: 56px;
+      height: 56px;
+      margin: 10px;
+      border-radius: 14px;
+      cursor: pointer;
+      background: #2c2c2e;
+      border: 1px solid var(--line);
+      position: relative;
+    }
+    #orb .led {
+      position: absolute;
+      top: 8px;
+      left: 50%;
+      width: 6px;
+      height: 6px;
+      margin-left: -3px;
+      border-radius: 50%;
+      background: #636366;
+    }
+    #orb.ok .led { background: var(--ok); }
+    #orb .pad {
+      position: absolute;
+      left: 18px;
+      right: 18px;
+      top: 18px;
+      bottom: 14px;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      grid-template-rows: 1fr 1fr 1fr;
+      gap: 3px;
+    }
+    #orb .pad i {
+      background: #48484a;
+      border-radius: 50%;
+    }
+    #orb .pad i:nth-child(1) { grid-column: 2; }
+    #orb .pad i:nth-child(2) { grid-column: 1; grid-row: 2; }
+    #orb .pad i:nth-child(3) { grid-column: 2; grid-row: 2; }
+    #orb .pad i:nth-child(4) { grid-column: 3; grid-row: 2; }
+    #orb .pad i:nth-child(5) { grid-column: 2; grid-row: 3; }
+    #panel {
+      display: none;
+      width: 268px;
+      margin: 8px;
+      padding: 12px 12px 10px;
+      border-radius: 12px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+    }
+    body.open #orb { display: none; }
+    body.open #panel { display: block; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    header b { cursor: grab; font-weight: 600; }
+    #fold {
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--muted);
+      border-radius: 6px;
+      padding: 3px 8px;
+      cursor: pointer;
+    }
+    .status { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+    .status.ok { color: var(--ok); }
+    .hint { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+    ol { margin: 0 0 10px; padding-left: 1.2em; color: var(--muted); }
+    ol li { margin: 4px 0; }
+    .row { display: flex; gap: 6px; }
+    button.act {
+      flex: 1;
+      border: 1px solid var(--line);
+      background: var(--btn);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 6px;
+      cursor: pointer;
+    }
+    button.act.active { border-color: var(--accent); color: #fff; }
+    .perms { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+    .perms summary { color: var(--muted); cursor: pointer; font-size: 12px; }
+    .meta { margin-top: 8px; font-size: 12px; color: var(--muted); }
+    .remote {
+      margin: 8px 0 6px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .remote button {
+      height: 32px;
+      border: 1px solid var(--line);
+      background: var(--btn);
+      color: var(--muted);
+      border-radius: 8px;
+      font-size: 11px;
+    }
+    .remote button.wide { grid-column: span 3; }
+    .remote button.on {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    #probe {
+      margin-top: 8px;
+      min-height: 52px;
+      max-height: 72px;
+      overflow: auto;
+      padding: 8px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #111;
+      color: var(--text);
+      font-size: 12px;
+      white-space: pre-wrap;
+    }
+    #probe:empty::before {
+      content: "按遥控器任意键，格子会亮，这里会记下动作";
+      color: var(--muted);
+    }
+    #orb.flash { border-color: var(--accent); }
+    #setup, #work { display: none; }
+    body.setup #setup, body.work #work { display: block; }
+  </style>
+</head>
+<body>
+  <div id="orb" title="遥控输入">
+    <span class="led"></span>
+    <div class="pad"><i></i><i></i><i></i><i></i><i></i></div>
+  </div>
+  <div id="panel">
+    <header>
+      <b data-tauri-drag-region>遥控输入</b>
+      <button id="fold">收起</button>
+    </header>
+    <div class="status" id="status">未连接</div>
+    <div id="setup">
+      <ol>
+        <li>打开蓝牙</li>
+        <li>同时按住遥控器「主页」和「菜单」，选择「小米蓝牙语音遥控器」</li>
+      </ol>
+      <div class="row">
+        <button class="act" id="bt">打开蓝牙设置</button>
+      </div>
+      <details class="perms">
+        <summary>按键没反应时授权（只需一次）</summary>
+        <div class="row" style="margin-top:8px">
+          <button class="act" id="perm">输入监控</button>
+          <button class="act" id="ax">辅助功能</button>
+        </div>
+      </details>
+    </div>
+    <div id="work">
+      <div class="row">
+        <button class="act" id="keys">桌面快捷键</button>
+        <button class="act" id="axis">三维轴</button>
+      </div>
+      <p class="hint" id="hint"></p>
+      <div class="row" id="needperm" style="display:none;margin-bottom:8px">
+        <button class="act" id="perm2">输入监控</button>
+        <button class="act" id="ax2">辅助功能</button>
+      </div>
+      <div class="remote" id="remote">
+        <button data-id="power">电源</button>
+        <button data-id="mic">语音</button>
+        <button data-id="tv">TV</button>
+        <button data-id="left">左</button>
+        <button data-id="up">上</button>
+        <button data-id="right">右</button>
+        <button data-id="back">返回</button>
+        <button data-id="down">下</button>
+        <button data-id="ok">OK</button>
+        <button data-id="home">主页</button>
+        <button data-id="menu">菜单</button>
+        <button data-id="volup">音量+</button>
+        <button data-id="voldown">音量-</button>
+        <button data-id="mute">静音</button>
+      </div>
+      <div id="probe"></div>
+      <div class="meta" id="voice"></div>
+    </div>
+  </div>
+  <script>
+    const { invoke } = window.__TAURI__.core;
+    const { listen } = window.__TAURI__.event;
+    const appWindow = window.__TAURI__.window.getCurrentWindow();
+    const { LogicalSize } = window.__TAURI__.dpi;
+    let down = null;
+    let open = false;
+    let lastMode = null;
+
+    const HINT = {
+      keys: "按遥控器任意键，下面格子会亮。OK=回车，返回=Esc，主页=Chat，菜单=Agent。",
+      axis: "方向=XY，音量=Z。格子会亮，并向 127.0.0.1:9870 发速度包。"
+    };
+    const VOICE = {
+      starting: "正在启动语音通道…",
+      attaching: "正在接入已连接的遥控器…",
+      scanning: "正在寻找遥控器语音通道…",
+      ready: "语音就绪：按住麦克风说话",
+      recording: "正在听…",
+      transcribing: "正在识别…",
+      "speech-ok": "语音就绪：按住麦克风说话",
+      "speech-denied": "系统未授权语音识别",
+      "speech-unavailable": "语音识别不可用",
+      "speech-error": "识别失败，请再试",
+      "too-short": "说话时间太短",
+      empty: "没有听清，请再试",
+      "no-atvv": "遥控器已连接，但没有语音通道",
+      "bluetooth-off": "蓝牙未打开",
+      disconnected: "语音通道断开，正在重连…",
+      unavailable: "本机未编译语音模块",
+      "connect-failed": "语音通道连接失败"
+    };
+
+    async function size(w, h) {
+      await appWindow.setSize(new LogicalSize(w, h));
+    }
+    async function toggle(next) {
+      open = next;
+      document.body.classList.toggle("open", open);
+      await layout();
+    }
+    async function layout() {
+      if (!open) {
+        await size(76, 76);
+        return;
+      }
+      const setup = document.body.classList.contains("setup");
+      await size(292, setup ? 300 : 520);
+    }
+
+    const orb = document.getElementById("orb");
+    orb.addEventListener("mousedown", e => {
+      down = { x: e.clientX, y: e.clientY, dragged: false };
+      const onMove = async ev => {
+        if (!down || down.dragged) return;
+        if (Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 5) {
+          down.dragged = true;
+          await appWindow.startDragging();
+        }
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", async () => {
+        window.removeEventListener("mousemove", onMove);
+        if (down && !down.dragged) await toggle(true);
+        down = null;
+      }, { once: true });
+    });
+    document.getElementById("fold").onclick = () => toggle(false);
+    document.getElementById("bt").onclick = () => invoke("open_system", { which: "bluetooth" });
+    document.getElementById("perm").onclick = () => invoke("open_system", { which: "input" });
+    document.getElementById("ax").onclick = () => invoke("open_system", { which: "ax" });
+    document.getElementById("perm2").onclick = () => invoke("open_system", { which: "input" });
+    document.getElementById("ax2").onclick = () => invoke("open_system", { which: "ax" });
+    document.getElementById("keys").onclick = async () => {
+      await invoke("set_profile", { profile: "keys" });
+      tick();
+    };
+    document.getElementById("axis").onclick = async () => {
+      await invoke("set_profile", { profile: "axis" });
+      tick();
+    };
+    function light(id, on) {
+      const el = document.querySelector(`.remote [data-id="${id}"]`);
+      if (el) el.classList.toggle("on", on);
+    }
+    function flashOrb() {
+      orb.classList.add("flash");
+      setTimeout(() => orb.classList.remove("flash"), 180);
+    }
+    function note(text) {
+      const probe = document.getElementById("probe");
+      const line = document.createElement("div");
+      line.textContent = text;
+      probe.appendChild(line);
+      while (probe.childNodes.length > 8) probe.removeChild(probe.firstChild);
+      probe.scrollTop = probe.scrollHeight;
+    }
+
+    listen("remote-key", ev => {
+      const p = ev.payload || {};
+      if (p.id) light(p.id, !!p.pressed);
+      if (p.pressed) flashOrb();
+      if (p.line) note(p.line);
+    });
+
+    async function tick() {
+      try {
+        const s = await invoke("get_state");
+        const connected = !!s.connected;
+        const hidOk = !!s.hid_ready;
+        const profile = s.profile === "axis" ? "axis" : "keys";
+        document.body.classList.toggle("setup", !connected);
+        document.body.classList.toggle("work", connected);
+        const mode = connected ? "work" : "setup";
+        if (mode !== lastMode) {
+          lastMode = mode;
+          if (open) await layout();
+        }
+        document.getElementById("orb").classList.toggle("ok", connected);
+        const status = document.getElementById("status");
+        status.classList.toggle("ok", connected);
+        const CHANNEL = {
+          seized: "已连接 · 独占遥控器",
+          listen: "已连接 · 监听按键",
+          tap: "已连接 · 系统键盘通道",
+          idle: ""
+        };
+        let statusText = "未连接";
+        if (connected) {
+          if (s.ax === false) {
+            statusText = "已连接 · 辅助功能未生效";
+          } else if (CHANNEL[s.hid_channel]) {
+            statusText = CHANNEL[s.hid_channel];
+          } else if (hidOk) {
+            statusText = "已连接 · 小米遥控器";
+          } else {
+            statusText = "已连接 · 按键通道未打开";
+          }
+        }
+        status.textContent = statusText;
+        const needPerm = connected && (s.hid_channel === "idle" || !s.ax);
+        document.getElementById("needperm").style.display = needPerm ? "flex" : "none";
+        document.getElementById("keys").classList.toggle("active", profile === "keys");
+        document.getElementById("axis").classList.toggle("active", profile === "axis");
+        let hint = HINT[profile];
+        if (!s.ax) {
+          hint = "系统没有把授权记到这个程序上。请打开辅助功能，删掉「遥控输入」，点「＋」选「应用程序/遥控输入」，再勾选。";
+        }
+        document.getElementById("hint").textContent = hint;
+        const voiceKey = s.voice || "";
+        let voiceText = VOICE[voiceKey] || (voiceKey ? `语音：${voiceKey}` : "");
+        if (s.last_asr) voiceText += (voiceText ? " · " : "") + `已输入「${s.last_asr}」`;
+        document.getElementById("voice").textContent = voiceText;
+        const held = s.held || [];
+        document.querySelectorAll(".remote [data-id]").forEach(btn => {
+          btn.classList.toggle("on", held.includes(btn.dataset.id));
+        });
+      } catch (err) {
+        document.getElementById("status").textContent = "状态读取失败";
+      }
+    }
+    setInterval(tick, 800);
+    tick();
+    toggle(false);
+  </script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+/target
+**/*.rs.bk
+.DS_Store
+build/
+*.wav
+*.p12
+*.pem
+*.key
+hid.log
+.idea/
+__pycache__/
+*.pyc

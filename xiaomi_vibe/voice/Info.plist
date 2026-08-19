@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>local.xiaomi.vibe.voice</string>
+	<key>CFBundleName</key>
+	<string>XiaomiVibeVoice</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleExecutable</key>
+	<string>XiaomiVibeVoice</string>
+	<key>CFBundleVersion</key>
+	<string>0.1.0</string>
+	<key>LSBackgroundOnly</key>
+	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Connect to the Xiaomi RC003 remote to receive its ATVV microphone stream.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Turn the Xiaomi remote microphone into dictation text.</string>
+</dict>
+</plist>

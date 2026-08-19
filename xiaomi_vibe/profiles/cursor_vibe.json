@@ -1,0 +1,43 @@
+{
+  "name": "cursor-vibe",
+  "description": "Xiaomi RC003 → Cursor / vibe coding. Hold mic for ATVV dictation.",
+  "ptt_chord": ["control", "option"],
+  "buttons": {
+    "ok": {
+      "down": ["return"]
+    },
+    "back": {
+      "tap": ["escape"]
+    },
+    "power": {
+      "tap": ["escape"]
+    },
+    "up": {
+      "down": ["up"]
+    },
+    "down": {
+      "down": ["down"]
+    },
+    "left": {
+      "tap": ["command", "["]
+    },
+    "right": {
+      "tap": ["command", "]"]
+    },
+    "home": {
+      "tap": ["command", "l"]
+    },
+    "menu": {
+      "tap": ["command", "i"]
+    },
+    "tv": {
+      "tap": ["command", "n"]
+    },
+    "volume_up": {
+      "tap": ["tab"]
+    },
+    "volume_down": {
+      "tap": ["command", "z"]
+    }
+  }
+}
